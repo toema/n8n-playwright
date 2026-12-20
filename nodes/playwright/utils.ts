@@ -7,8 +7,15 @@ export function getBrowserExecutablePath(browserType: BrowserType, basePath: str
     const os = platform();
     const files = readdirSync(basePath);
 
-    // Find any directory that starts with the browser type
-    const browserDir = files.find(f => f.startsWith(browserType));
+    // Find the browser directory (e.g. chromium-1200). Match "<type>-" so that
+    // chromium_headless_shell-1200 is never picked for chromium, and prefer the
+    // highest revision when several are present. readdirSync order is not guaranteed.
+    const revision = (dir: string): number => parseInt(dir.slice(browserType.length + 1), 10) || 0;
+    const browserDir =
+        files
+            .filter(f => f.startsWith(`${browserType}-`))
+            .sort((a, b) => revision(b) - revision(a))[0] ??
+        files.find(f => f.startsWith(browserType));
     if (!browserDir) {
         throw new Error(`Browser ${browserType} not found in ${basePath}. Available: ${files.join(', ')}`);
     }

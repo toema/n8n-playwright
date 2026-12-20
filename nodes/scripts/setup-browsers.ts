@@ -218,9 +218,13 @@ export async function installBrowser(browserType: BrowserType) {
 	}
 }
 
-// Run the setup
-console.log('Starting browser setup...\n');
-setupBrowsers().catch(error => {
-	console.error('Unhandled error:', error);
-	process.exit(1);
-});
+// Run the setup only when this file is executed directly (postinstall / `pnpm rebuild`).
+// It must NOT run when the node imports installBrowser: n8n loads the node module to read
+// its types, and running the setup (or process.exit) there breaks loading.
+if (require.main === module) {
+	console.log('Starting browser setup...\n');
+	setupBrowsers().catch(error => {
+		console.error('Unhandled error:', error);
+		process.exit(1);
+	});
+}

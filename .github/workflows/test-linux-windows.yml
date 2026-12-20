@@ -1,0 +1,175 @@
+# Cross-platform test: Linux (x64 + arm64) and Windows.
+# macOS has its own workflow: test-macos.yml
+
+name: Test on Linux and Windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:  # Allows manual trigger from GitHub UI
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+
+    strategy:
+      fail-fast: false   # one platform failing must not hide the others
+      matrix:
+        include:
+          - name: Linux x64 (Node 22)
+            os: ubuntu-latest
+            node: '22'
+            check_node_load: true
+          - name: Linux x64 (Node 18, minimum supported)
+            os: ubuntu-latest
+            node: '18'
+            check_node_load: false
+          - name: Linux arm64 (Node 22)
+            os: ubuntu-24.04-arm
+            node: '22'
+            check_node_load: false
+          - name: Windows x64 (Node 22)
+            os: windows-latest
+            node: '22'
+            check_node_load: false
+
+    defaults:
+      run:
+        shell: bash   # Git Bash on Windows, so every step below works on all platforms
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Display system info
+        run: |
+          echo "OS: $RUNNER_OS / arch: $RUNNER_ARCH"
+          echo "Node: $(node --version)"
+          echo "npm: $(npm --version)"
+          uname -a || true
+
+      - name: Install pnpm
+        run: npm install -g pnpm@9.1.4
+
+      - name: Install dependencies (without scripts)
+        run: pnpm install --ignore-scripts
+
+      - name: Build project
+        run: pnpm build
+
+      # Regression test for "Could not fetch node types": n8n loads the node module to
+      # read its types. Loading it must not start the browser setup and must not throw,
+      # also with newer n8n-workflow versions (NodeConnectionType is type-only there).
+      # Runs before the browsers are installed, so dist/ is still small.
+      - name: Test node loads with current n8n-workflow versions
+        if: matrix.check_node_load
+        env:
+          NODE_PATH: ${{ github.workspace }}/node_modules
+        run: |
+          cat > check-node-load.js << 'EOF'
+          const { Playwright } = require(process.cwd() + '/dist/nodes/playwright/Playwright.node.js');
+          const node = new Playwright();
+          const types = [...node.description.inputs, ...node.description.outputs].map(c => c.type);
+          if (!types.length || types.some(t => t !== 'main')) {
+              console.error('Unexpected connection types:', types);
+              process.exit(1);
+          }
+          console.log('Node loads OK, connection types:', types.join(','));
+          EOF
+
+          for TAG in latest release-v1; do
+            echo "=== n8n-workflow@$TAG ==="
+            D="$RUNNER_TEMP/nw-$TAG"
+            rm -rf "$D"; mkdir -p "$D/pkg/node_modules"
+            cp -r dist "$D/pkg/dist"
+            cp check-node-load.js "$D/pkg/"   # no package.json here: install only n8n-workflow
+            npm install "n8n-workflow@$TAG" --no-save --prefix "$D/pkg" \
+              --ignore-scripts --no-audit --no-fund --legacy-peer-deps > /dev/null
+            echo "installed n8n-workflow $(node -p "require('$D/pkg/node_modules/n8n-workflow/package.json').version")"
+            (cd "$D/pkg" && node check-node-load.js 2>&1 | tee load.log)
+            if grep -q "Starting browser setup" "$D/pkg/load.log"; then
+              echo "Loading the node started the browser setup"
+              exit 1
+            fi
+          done
+
+      - name: Install browsers (package setup script)
+        run: node dist/nodes/scripts/setup-browsers.js
+
+      - name: List installed browsers
+        run: |
+          echo "=== dist/nodes/browsers ==="
+          ls -la dist/nodes/browsers
+          echo ""
+          find dist/nodes/browsers -maxdepth 3 \( -name "chrome*" -o -name "firefox*" -o -name "pw_run.sh" -o -name "Playwright*" \) | head -n 40
+
+      # Resolve every browser with the package's own code, and report all failures
+      # at the end instead of stopping at the first one.
+      - name: Test executable paths for all browsers
+        run: |
+          cat > test-paths.js << 'EOF'
+          const { getBrowserExecutablePath } = require('./dist/nodes/playwright/utils.js');
+          const { join } = require('path');
+          const { execSync } = require('child_process');
+
+          const browsersPath = join(process.cwd(), 'dist', 'nodes', 'browsers');
+          let failed = 0;
+
+          for (const browser of ['chromium', 'firefox', 'webkit']) {
+              try {
+                  const p = getBrowserExecutablePath(browser, browsersPath);
+                  console.log('OK   ' + browser + ': ' + p);
+              } catch (e) {
+                  failed++;
+                  console.log('FAIL ' + browser + ': ' + e.message);
+              }
+          }
+
+          process.exit(failed ? 1 : 0);
+          EOF
+          node test-paths.js
+
+      - name: Test Chromium launch (actual execution)
+        run: |
+          cat > test-launch.js << 'EOF'
+          const { chromium } = require('playwright');
+          const { join } = require('path');
+          const { getBrowserExecutablePath } = require('./dist/nodes/playwright/utils.js');
+
+          (async () => {
+              try {
+                  const browsersPath = join(process.cwd(), 'dist', 'nodes', 'browsers');
+                  const executablePath = getBrowserExecutablePath('chromium', browsersPath);
+                  console.log('Launching Chromium from:', executablePath);
+
+                  const browser = await chromium.launch({ executablePath, headless: true });
+                  const page = await browser.newPage();
+                  await page.setContent('<title>n8n-playwright-ok</title><h1>hello</h1>');
+
+                  const title = await page.title();
+                  await browser.close();
+
+                  if (title !== 'n8n-playwright-ok') {
+                      throw new Error('Unexpected page title: ' + title);
+                  }
+                  console.log('Chromium launch test successful, title:', title);
+              } catch (error) {
+                  console.error('Chromium launch test failed:', error.message);
+                  process.exit(1);
+              }
+          })();
+          EOF
+          node test-launch.js
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "=== ${{ matrix.name }} ==="
+          echo "Job status: ${{ job.status }}"

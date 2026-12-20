@@ -466,6 +466,9 @@ return [{
 - Improved error handling and user feedback
 - Fixed navigate operation to return page content properly
 - Fixed macOS Chromium executable lookup (`chrome-mac-x64`/`chrome-mac-arm64`, Chrome for Testing)
+- Fixed Firefox (`Nightly.app`) and WebKit (`pw_run.sh`) executable lookup
+- Fixed Chromium executable lookup on Linux and Windows for newer Playwright (`chrome-linux64`, `chrome-win64`) and no longer mistake `chromium_headless_shell-*` for the Chromium folder
+- Fixed "Could not fetch node types" on newer n8n versions: loading the node no longer triggers the browser setup, and it no longer depends on the removed `NodeConnectionType` runtime value
 
 ### 0.2.*
 

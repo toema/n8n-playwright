@@ -8,6 +8,10 @@ import { IBrowserOptions } from './types';
 import { installBrowser } from '../scripts/setup-browsers';
 import { BrowserType } from './config';
 
+// Newer n8n-workflow versions no longer export NodeConnectionType as a runtime value
+// (only as a type), so use the literal 'main' instead of NodeConnectionType.Main.
+const MAIN_CONNECTION = 'main' as NodeConnectionType;
+
 export class Playwright implements INodeType {
     description : INodeTypeDescription = {
     displayName: 'Playwright',
@@ -23,13 +27,13 @@ export class Playwright implements INodeType {
     inputs: [
         {
             displayName: 'Input',
-            type: NodeConnectionType.Main,
+            type: MAIN_CONNECTION,
         } as INodeInputConfiguration,
     ],
     outputs: [
         {
             displayName: 'Output',
-            type: NodeConnectionType.Main,
+            type: MAIN_CONNECTION,
         } as INodeOutputConfiguration,
     ],
 
