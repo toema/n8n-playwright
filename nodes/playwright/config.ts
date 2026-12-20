@@ -13,11 +13,14 @@ export const browserPaths: BrowserPaths = {
     'firefox': {
         windows: ['firefox', 'firefox.exe'],
         linux: ['firefox', 'firefox'],
-        darwin: ['firefox', 'Firefox.app', 'Contents', 'MacOS', 'firefox']
+        // Firefox.app or Nightly.app depending on the Playwright version
+        darwin: ['firefox', '*.app', 'Contents', 'MacOS', 'firefox']
     },
+    // Matches Playwright's own registry: the launcher sits directly inside webkit-NNNN.
+    // On macOS/Linux pw_run.sh sets up the bundled frameworks before starting the browser.
     'webkit': {
-        windows: ['webkit-*', 'Playwright.exe'],
-        linux: ['webkit-*', 'minibrowser-gtk', 'pw_run.sh'],
-        darwin: ['webkit-*', 'Playwright.app', 'Contents', 'MacOS', 'Playwright']
+        windows: ['Playwright.exe'],
+        linux: ['pw_run.sh'],
+        darwin: ['pw_run.sh']
     }
 };

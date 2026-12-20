@@ -106,67 +106,31 @@ jobs:
             exit 1
           fi
 
-      - name: Test Chromium executable path (macOS specific)
+      - name: Test executable paths for all browsers (macOS specific)
         run: |
-          echo "=== Testing Chromium Executable Path ==="
-          # Resolve the path with the package's own code, so this tests the fix.
-          node -e "
-            const { getBrowserExecutablePath } = require('./dist/nodes/playwright/utils.js');
-            const { join } = require('path');
-            const p = getBrowserExecutablePath('chromium', join(process.cwd(), 'dist', 'nodes', 'browsers'));
-            console.log('Resolved:', p);
-          "
-          echo ""
-          echo "Chromium layout (informational):"
-          find dist/nodes/browsers/chromium-* -maxdepth 3 -type d | head -n 20
+          echo "=== Resolving browser executables with the package's own code ==="
+          cat > test-paths.js << 'EOF'
+          const { getBrowserExecutablePath } = require('./dist/nodes/playwright/utils.js');
+          const { join } = require('path');
+          const { execSync } = require('child_process');
 
-      - name: Test Firefox executable path (macOS specific)
-        run: |
-          echo "=== Testing Firefox Executable Path ==="
-          BROWSERS_PATH="dist/nodes/browsers"
+          const browsersPath = join(process.cwd(), 'dist', 'nodes', 'browsers');
+          let failed = 0;
 
-          FIREFOX_DIR=$(ls -d "$BROWSERS_PATH/firefox-"* 2>/dev/null | head -n 1)
+          for (const browser of ['chromium', 'firefox', 'webkit']) {
+              try {
+                  const p = getBrowserExecutablePath(browser, browsersPath);
+                  console.log('OK   ' + browser + ': ' + p);
+              } catch (e) {
+                  failed++;
+                  console.log('FAIL ' + browser + ': ' + e.message);
+                  console.log(execSync('find dist/nodes/browsers -maxdepth 4 -iname "' + browser + '*" -o -maxdepth 4 -path "*' + browser + '-*/*" | head -n 30').toString());
+              }
+          }
 
-          if [ -n "$FIREFOX_DIR" ]; then
-            echo "Firefox directory: $FIREFOX_DIR"
-
-            FIREFOX_APP="$FIREFOX_DIR/firefox/Firefox.app"
-            FIREFOX_EXEC="$FIREFOX_APP/Contents/MacOS/firefox"
-
-            echo "Checking for: $FIREFOX_EXEC"
-            if [ -f "$FIREFOX_EXEC" ]; then
-              echo "✅ Firefox executable found!"
-              ls -lh "$FIREFOX_EXEC"
-            else
-              echo "❌ Firefox executable not found!"
-              find "$FIREFOX_DIR" -name "firefox" -o -name "Firefox"
-              exit 1
-            fi
-          fi
-
-      - name: Test WebKit executable path (macOS specific)
-        run: |
-          echo "=== Testing WebKit Executable Path ==="
-          BROWSERS_PATH="dist/nodes/browsers"
-
-          WEBKIT_DIR=$(ls -d "$BROWSERS_PATH/webkit-"* 2>/dev/null | head -n 1)
-
-          if [ -n "$WEBKIT_DIR" ]; then
-            echo "WebKit directory: $WEBKIT_DIR"
-
-            WEBKIT_APP="$WEBKIT_DIR/Playwright.app"
-            WEBKIT_EXEC="$WEBKIT_APP/Contents/MacOS/Playwright"
-
-            echo "Checking for: $WEBKIT_EXEC"
-            if [ -f "$WEBKIT_EXEC" ]; then
-              echo "✅ WebKit executable found!"
-              ls -lh "$WEBKIT_EXEC"
-            else
-              echo "❌ WebKit executable not found!"
-              find "$WEBKIT_DIR" -name "Playwright"
-              exit 1
-            fi
-          fi
+          process.exit(failed ? 1 : 0);
+          EOF
+          node test-paths.js
 
       - name: Test browser launch (actual execution)
         run: |
@@ -218,8 +182,8 @@ jobs:
           echo "Key Findings:"
           echo "1. Cache path: $HOME/Library/Caches/ms-playwright"
           echo "2. Chromium executable: resolved by getBrowserExecutablePath (chrome-mac*/*.app)"
-          echo "3. Firefox executable: firefox/Firefox.app/Contents/MacOS/firefox"
-          echo "4. WebKit executable: Playwright.app/Contents/MacOS/Playwright"
+          echo "3. Firefox executable: resolved by getBrowserExecutablePath (firefox/*.app)"
+          echo "4. WebKit executable: resolved by getBrowserExecutablePath"
           echo ""
           echo "All paths are macOS-specific and use the .app bundle structure."
 
