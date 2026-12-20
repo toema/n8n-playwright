@@ -465,6 +465,7 @@ return [{
 - Added sandboxed JavaScript execution environment
 - Improved error handling and user feedback
 - Fixed navigate operation to return page content properly
+- Fixed macOS Chromium executable lookup (`chrome-mac-x64`/`chrome-mac-arm64`, Chrome for Testing)
 
 ### 0.2.*
 

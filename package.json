@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-playwright",
-  "version": "0.2.21",
+  "version": "0.3.0",
   "description": "n8n-community-node-package for browser automation using Playwright",
   "keywords": [
     "n8n-community-node-package"
@@ -32,8 +32,7 @@
     "format": "prettier nodes package.json --write",
     "lint": "eslint nodes package.json",
     "lintfix": "eslint nodes package.json --fix",
-    "prepublish": "pnpm build && pnpm lint -c .eslintrc.prepublish.js nodes  package.json && npm version patch",
-    "publish": " npm publish --access public"
+    "prepublishOnly": "pnpm build && pnpm lint -c .eslintrc.prepublish.js nodes package.json"
   },
   "files": [
     "dist",

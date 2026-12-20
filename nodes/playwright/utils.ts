@@ -28,16 +28,18 @@ export function getBrowserExecutablePath(browserType: BrowserType, basePath: str
             throw new Error(`Unsupported operating system: ${os}`);
     }
 
-    // Handle wildcards in path segments (like webkit-*)
+    // Handle wildcards in path segments (like webkit-*, chrome-mac*, *.app)
     const resolvedSegments: string[] = [];
     let currentPath = join(basePath, browserDir);
 
     for (const segment of pathSegments) {
         if (segment.includes('*')) {
             // This is a wildcard - find matching directory
-            const pattern = segment.replace('*', '');
-            const dirContents = existsSync(currentPath) ? readdirSync(currentPath) : [];
-            const match = dirContents.find(f => f.startsWith(pattern));
+            const regex = new RegExp(
+                '^' + segment.split('*').map(s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$'
+            );
+            const dirContents = existsSync(currentPath) ? readdirSync(currentPath).sort() : [];
+            const match = dirContents.find(f => regex.test(f));
 
             if (match) {
                 resolvedSegments.push(match);

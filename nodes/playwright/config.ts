@@ -6,7 +6,9 @@ export const browserPaths: BrowserPaths = {
     'chromium': {
         windows: ['chrome-win', 'chrome.exe'],
         linux: ['chrome-linux', 'chrome'],
-        darwin: ['chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium']
+        // chrome-mac / chrome-mac-x64 / chrome-mac-arm64, and Chromium.app / Google Chrome for Testing.app
+        // depending on the Playwright version and CPU architecture
+        darwin: ['chrome-mac*', '*.app', 'Contents', 'MacOS', '*']
     },
     'firefox': {
         windows: ['firefox', 'firefox.exe'],

@@ -109,37 +109,16 @@ jobs:
       - name: Test Chromium executable path (macOS specific)
         run: |
           echo "=== Testing Chromium Executable Path ==="
-          BROWSERS_PATH="dist/nodes/browsers"
-
-          # Find chromium directory
-          CHROMIUM_DIR=$(ls -d "$BROWSERS_PATH/chromium-"* 2>/dev/null | head -n 1)
-
-          if [ -n "$CHROMIUM_DIR" ]; then
-            echo "Chromium directory: $CHROMIUM_DIR"
-            echo ""
-
-            # Check for the CORRECT path (Chromium.app)
-            CHROMIUM_APP="$CHROMIUM_DIR/chrome-mac/Chromium.app"
-            CHROMIUM_EXEC="$CHROMIUM_APP/Contents/MacOS/Chromium"
-
-            echo "Checking for: $CHROMIUM_EXEC"
-            if [ -f "$CHROMIUM_EXEC" ]; then
-              echo "✅ Chromium executable found at correct location!"
-              ls -lh "$CHROMIUM_EXEC"
-            else
-              echo "❌ Chromium executable not found!"
-              echo ""
-              echo "Directory structure:"
-              find "$CHROMIUM_DIR" -maxdepth 3 -type d
-              echo ""
-              echo "Looking for executables:"
-              find "$CHROMIUM_DIR" -name "Chromium" -o -name "Chrome"
-              exit 1
-            fi
-          else
-            echo "❌ Chromium directory not found!"
-            exit 1
-          fi
+          # Resolve the path with the package's own code, so this tests the fix.
+          node -e "
+            const { getBrowserExecutablePath } = require('./dist/nodes/playwright/utils.js');
+            const { join } = require('path');
+            const p = getBrowserExecutablePath('chromium', join(process.cwd(), 'dist', 'nodes', 'browsers'));
+            console.log('Resolved:', p);
+          "
+          echo ""
+          echo "Chromium layout (informational):"
+          find dist/nodes/browsers/chromium-* -maxdepth 3 -type d | head -n 20
 
       - name: Test Firefox executable path (macOS specific)
         run: |
@@ -193,27 +172,15 @@ jobs:
         run: |
           echo "=== Testing Actual Browser Launch ==="
 
-          # Create a simple test script
           cat > test-launch.js << 'EOF'
           const { chromium } = require('playwright');
           const { join } = require('path');
-          const { readdirSync } = require('fs');
+          const { getBrowserExecutablePath } = require('./dist/nodes/playwright/utils.js');
 
           async function test() {
               try {
                   const browsersPath = join(__dirname, 'dist', 'nodes', 'browsers');
-                  const files = readdirSync(browsersPath);
-                  const chromiumDir = files.find(f => f.startsWith('chromium-'));
-
-                  const executablePath = join(
-                      browsersPath,
-                      chromiumDir,
-                      'chrome-mac',
-                      'Chromium.app',
-                      'Contents',
-                      'MacOS',
-                      'Chromium'
-                  );
+                  const executablePath = getBrowserExecutablePath('chromium', browsersPath);
 
                   console.log('Launching Chromium from:', executablePath);
 
@@ -226,12 +193,12 @@ jobs:
                   await page.goto('https://example.com');
 
                   const title = await page.title();
-                  console.log('✅ Page title:', title);
+                  console.log('Page title:', title);
 
                   await browser.close();
-                  console.log('✅ Browser test successful!');
+                  console.log('Browser test successful!');
               } catch (error) {
-                  console.error('❌ Browser test failed:', error.message);
+                  console.error('Browser test failed:', error.message);
                   process.exit(1);
               }
           }
@@ -250,7 +217,7 @@ jobs:
           echo ""
           echo "Key Findings:"
           echo "1. Cache path: $HOME/Library/Caches/ms-playwright"
-          echo "2. Chromium executable: chrome-mac/Chromium.app/Contents/MacOS/Chromium"
+          echo "2. Chromium executable: resolved by getBrowserExecutablePath (chrome-mac*/*.app)"
           echo "3. Firefox executable: firefox/Firefox.app/Contents/MacOS/firefox"
           echo "4. WebKit executable: Playwright.app/Contents/MacOS/Playwright"
           echo ""

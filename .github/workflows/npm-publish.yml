@@ -1,6 +1,12 @@
 name: Publish to npm
+
+# Trusted publishing (OIDC): no npm token is stored in GitHub.
+# npm side: package -> Settings -> Trusted Publisher -> GitHub Actions
+#   owner: toema | repository: n8n-playwright | workflow: npm-publish.yml
 permissions:
-  contents: write 
+  contents: write   # push version bump + create GitHub release
+  id-token: write   # lets npm verify this workflow via OIDC
+
 on:
   push:
     branches:
@@ -9,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       version_bump:
-        description: 'Version bump type'
+        description: 'Version bump type (only used if the current version is already on npm)'
         required: true
         default: 'patch'
         type: choice
@@ -21,19 +27,22 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
           registry-url: 'https://registry.npmjs.org'
+
+      # Trusted publishing needs a recent npm CLI
+      - name: Update npm
+        run: npm install -g npm@latest
 
       - name: Install pnpm
         run: npm install -g pnpm@9.1.4
@@ -53,17 +62,14 @@ jobs:
         run: |
           PACKAGE_NAME=$(node -p "require('./package.json').name")
           CURRENT_VERSION=$(node -p "require('./package.json').version")
-          
-          # Check if version exists on npm
+
           if npm view "$PACKAGE_NAME@$CURRENT_VERSION" version 2>/dev/null; then
-            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "exists=true" >> "$GITHUB_OUTPUT"
             echo "Version $CURRENT_VERSION already exists on npm"
           else
-            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "exists=false" >> "$GITHUB_OUTPUT"
             echo "Version $CURRENT_VERSION is new"
           fi
-          
-          echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
 
       - name: Bump version
         if: steps.check-version.outputs.exists == 'true'
@@ -71,10 +77,7 @@ jobs:
           BUMP_TYPE="${{ github.event.inputs.version_bump || 'patch' }}"
           git config user.name "GitHub Actions"
           git config user.email "actions@github.com"
-          npm version $BUMP_TYPE -m "chore: bump version to %s [skip ci]"
-          
-          NEW_VERSION=$(node -p "require('./package.json').version")
-          echo "NEW_VERSION=$NEW_VERSION" >> $GITHUB_ENV
+          npm version "$BUMP_TYPE" -m "chore: bump version to %s [skip ci]"
 
       - name: Push version bump
         if: steps.check-version.outputs.exists == 'true'
@@ -82,43 +85,28 @@ jobs:
           git push origin HEAD:${{ github.ref_name }}
           git push --tags
 
-      - name: Publish to npm (using granular token)
-        run: |
-          # Configure npm to use the granular access token
-          npm config set //registry.npmjs.org/:_authToken=${{ secrets.NPM_GRANULAR_TOKEN }}
-          
-          # Publish with public access
-          npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_GRANULAR_TOKEN }}
+      # No NODE_AUTH_TOKEN and no secrets: npm authenticates this job via OIDC.
+      - name: Publish to npm
+        run: npm publish --access public
 
       - name: Get final version
         id: final-version
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
-        uses: actions/create-release@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: v${{ steps.final-version.outputs.version }}
-          release_name: Release v${{ steps.final-version.outputs.version }}
-          body: |
-            ## Changes in v${{ steps.final-version.outputs.version }}
-            
-            Published to npm: https://www.npmjs.com/package/n8n-nodes-playwright/v/${{ steps.final-version.outputs.version }}
-            
-            ### Installation
-            ```bash
-            pnpm install n8n-nodes-playwright@${{ steps.final-version.outputs.version }}
-            ```
-          draft: false
-          prerelease: false
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.final-version.outputs.version }}"
+          gh release create "v$VERSION" \
+            --title "Release v$VERSION" \
+            --target "${{ github.sha }}" \
+            --generate-notes \
+            --notes "Published to npm: https://www.npmjs.com/package/n8n-nodes-playwright/v/$VERSION" \
+          || echo "Release v$VERSION already exists"
 
       - name: Notify success
         if: success()
         run: |
-          echo "✅ Successfully published n8n-nodes-playwright@${{ steps.final-version.outputs.version }} to npm!"
-          echo "📦 Package: https://www.npmjs.com/package/n8n-nodes-playwright"
+          echo "Published n8n-nodes-playwright@${{ steps.final-version.outputs.version }}"
+          echo "https://www.npmjs.com/package/n8n-nodes-playwright"
