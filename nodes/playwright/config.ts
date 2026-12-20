@@ -13,7 +13,8 @@ export const browserPaths: BrowserPaths = {
     'firefox': {
         windows: ['firefox', 'firefox.exe'],
         linux: ['firefox', 'firefox'],
-        darwin: ['firefox', 'Firefox.app', 'Contents', 'MacOS', 'firefox']
+        // Firefox.app or Nightly.app depending on the Playwright version
+        darwin: ['firefox', '*.app', 'Contents', 'MacOS', 'firefox']
     },
     'webkit': {
         windows: ['webkit-*', 'Playwright.exe'],
